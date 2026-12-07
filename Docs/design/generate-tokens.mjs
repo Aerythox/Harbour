@@ -1,6 +1,7 @@
 // Generates Docs/design/tokens.json from the seed colours.
 // Run: npm i @material/material-color-utilities esbuild
 //      npx esbuild generate-tokens.mjs --bundle --platform=node --format=cjs --outfile=gen.cjs && node gen.cjs > tokens.json
+// Note: the 'error' status keeps full chroma and is also the M3 error role (same meaning).
 // (The package uses extensionless ESM imports, so it must be bundled to run on Node 22.)
 import {Hct, SchemeFidelity, MaterialDynamicColors as M, TonalPalette, argbFromHex, hexFromArgb} from '@material/material-color-utilities';
 const seed = '#006874', accent = '#C4581C';
@@ -19,7 +20,7 @@ for (const dark of [false,true]) {
   // status kinds
   const status = {taking:'#1E8E3E', returning:'#2F6FD0', warning:'#E8A317', error:'#BA1A1A', info:seed};
   for (const [k,hex] of Object.entries(status)) {
-    const h0 = Hct.fromInt(argbFromHex(hex)); const p = TonalPalette.fromHueAndChroma(h0.hue, Math.min(h0.chroma, k==='info' ? 16 : 36));
+    const h0 = Hct.fromInt(argbFromHex(hex)); const p = TonalPalette.fromHueAndChroma(h0.hue, k==='error' ? h0.chroma : Math.min(h0.chroma, k==='info' ? 16 : 36));
     set[k+'Container'] = p.tone(dark?30:90); set['on'+k[0].toUpperCase()+k.slice(1)+'Container'] = p.tone(dark?90:10);
     set[k] = p.tone(dark?80:40);
   }
