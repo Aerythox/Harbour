@@ -88,13 +88,18 @@ Material Web (Google's web components) is in maintenance mode, so the web side s
 - **Target API 36.** Google Play has required it for new apps since August 31, 2026. Worth doing even if the APK is installed directly.
 - **New with the server: connection states.** Every screen needs a designed answer for "server unreachable" and "slow": what still works, what is queued, and what the person sees. I'll spec this with Moe and Bradley once the server design is settled.
 
-### Connection states (agreed by Sue and Moe, December 7)
+### Connection states (revised December 7: offline-first, user decision)
 
-- **The server owns time.** It sets expires_at from its own clock and sends the phone the seconds remaining; the phone only shows the countdown. Every session call first expires overdue sessions, and a periodic job catches the rest. Confirm is accepted up to 10 s past expires_at to allow for network delay. Late confirm uses the server clock, so the old phone-clock risk is gone.
-- **Idle, server unreachable:** "Harbour can't reach the server. Sessions are paused until it's back." Card taps get the same message. No session starts.
-- **Mid-session, server unreachable:** scanning **and** confirming pause. A persistent Warning banner (not a 4 s notice) says: "Can't reach the server. Scanning is paused; the items listed are saved. Keep everything here until it's back." The countdown keeps showing the server's time.
-- **Back online:** the banner clears and an Info notice shows "Connected again. Keep scanning." If the server's timer ran out meanwhile, the normal Expired result shows.
-- **Rule: what you see is what's recorded.** A line appears only after the server has saved it. Nothing is ever queued silently. Cached lookups are allowed only on Idle (for example, showing who tapped).
+The phone is the only custody writer, so it saves everything locally and syncs when it can (outbox with op ids, applied once on the server). The phone owns the session timer again. Card taps work offline from a cached card list. The earlier "pause when unreachable" rule is replaced.
+
+- **Rule: what you see is what's recorded on the phone.** Borrowers are never blocked by the connection and never see sync errors.
+- **Idle:** the footer status shows a green dot and "Synced", or an amber dot and "Offline · 3 changes waiting". No banner, no sound.
+- **In a session:** a small amber "Offline" chip in the top bar; everything else works as normal.
+- **Confirmed result, offline:** "Session confirmed. Saved on this phone; it syncs when the connection is back."
+- **Never synced (fresh install, empty card cache):** "Harbour needs to connect once to load ID cards." This is the only blocking state.
+- **Admin choice (phone):** "Last synced: today at 14:02 · 3 waiting". After 24 h without a sync it turns amber: "Not synced for 1 day. Check the connection: unsynced changes exist only on this phone." Sync issues show as a count, "2 sync issues: see the admin website".
+- **Admin website:** a "Needs attention" list at the top of the overview, one card per conflict in plain words, e.g. "Stapler (INV-000004): the phone recorded a return by Robin T. at 14:05, but an admin marked it missing at 14:03." Actions: "Keep the website's change" / "Apply the phone's change", each logged. It also shows the phone's last sync time and card-cache age.
+- **Known risks (shown to admins, not borrowers):** a card revoked while offline works until the next refresh. Late confirm uses the phone clock again (mitigated by refusing when the clock went back). Unsynced data is lost if the phone breaks, which is why the sync age is surfaced.
 
 ## 6. Order of work
 
