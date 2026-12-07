@@ -1,0 +1,20 @@
+flowchart TD
+    REV(["Review: Taking and Returning lists<br/>Tap your ID to confirm.<br/>Nothing is confirmed until you tap."]) --> WHO{"Who tapped?"}
+    REV -- "Back to scanning" --> B1(["Back to 02b"])
+    WHO -- "Same ID as opener" --> TX["Confirm in one<br/>local DB transaction"]
+    WHO -- "Different ID<br/>(also from scanning)" --> USE{"Device in use.<br/>Expire theirs, start mine?"}
+    USE -- "Wait" --> B2(["Stay in session"])
+    USE -- "Expire theirs, start mine" --> TEXP["Their session saved EXPIRED<br/>New person starts at 02a"]
+    TEXP -. "Save failed" .-> TERR["Old session stays open:<br/>Couldn't save session expiry.<br/>Harbour will retry automatically."]
+    TX -- "Saved" --> OK["CONFIRMED<br/>taken items HELD by opener,<br/>returned items AVAILABLE,<br/>audit logged"]
+    TX -- "An item changed<br/>since its scan" --> CONF["Error: X changed after you scanned them.<br/>Remove them, then tap your ID<br/>to confirm the rest.<br/>Button: Remove these"]
+    CONF -- "Remove these" --> RM{"Lines left?"}
+    RM -- "Yes" --> REV2(["Stay on review"])
+    RM -- "No" --> B3(["Back to 02b with<br/>Scan at least one item"])
+    TX -- "Save failed" --> SERR["Couldn't save. Not confirmed.<br/>Try again."]
+    OK --> RES(["Result: Session confirmed<br/>Next person: tap your ID<br/>Idle after 5 s or next tap"])
+
+    classDef err fill:#ffdad6,stroke:#8c1d18,color:#8c1d18
+    classDef ok fill:#d3f5dc,stroke:#0b5323,color:#0b5323
+    class CONF,SERR,TERR err
+    class OK ok

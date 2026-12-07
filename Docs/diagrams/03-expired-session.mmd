@@ -1,0 +1,16 @@
+flowchart TD
+    EXP(["Session EXPIRED<br/>timer ran out, takeover,<br/>or leftover found at startup / open"]) --> T["Taking lines: item set UNVERIFIED,<br/>holder = opener"]
+    EXP --> R["Returning lines: no change"]
+    T -- "Item changed since its scan" --> SKIP["Skipped, logged as<br/>EXPIRE_ITEM_SKIPPED"]
+    T --> FLAG["Needs review = EXPIRED with no resolution<br/>no separate flag column"]
+    R --> FLAG
+    FLAG --> LATE{"Opener taps ID<br/>within 30 min?"}
+    LATE -- "Yes" --> LC["Late confirm, NOT BUILT<br/>DB trigger exists<br/>Clock risk mitigated by design:<br/>refuses if the clock went back"]
+    LATE -- "No" --> ADMIN{"Admin decides, any time<br/>WHERE: NOT DESIGNED"}
+    ADMIN -- "Confirm" --> A1["Items HELD by opener"]
+    ADMIN -- "Restore" --> A2["Items back to previous state"]
+    ADMIN -- "Missing" --> A3["Items MISSING"]
+    FLAG -. "Anyone scans the item back<br/>in a later session" .-> CLR["Returned: AVAILABLE,<br/>unverified state cleared"]
+
+    classDef todo stroke-dasharray: 6 4,stroke:#b86114,fill:#fff7f0
+    class LC,ADMIN todo

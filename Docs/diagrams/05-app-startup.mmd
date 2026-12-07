@@ -1,0 +1,7 @@
+flowchart TD
+    A(["App UI created<br/>cold start, or reopened after being<br/>closed or swiped away"]) --> B["Screen kept on, portrait"]
+    B --> C["expireLeftovers: EVERY OPEN session<br/>is saved EXPIRED, closed_at = now<br/>at startup any OPEN row is an orphan"]
+    C --> D["Card taps held until this finishes"]
+    D -- "Done" --> E(["Idle: Tap your ID<br/>camera permission asked once per launch"])
+    D -- "Failed" --> F["Ignored, not fatal<br/>next session open clears leftovers"] --> E
+    N["Bringing a running app back to the front<br/>does NOT rerun this; the live session's<br/>own timer keeps running"]

@@ -1,0 +1,36 @@
+flowchart TD
+    SCAN(["Scanning: front camera"]) --> LOOK{"Look up<br/>scanned code"}
+    LOOK -- "Store barcode" --> PB{"How many units<br/>not yet on the list?"}
+    PB -- "One" --> UNIT
+    PB -- "Several" --> PICK["Which one is it?<br/>rows: INV code + name and status<br/>held by you first; scanning a label picks"]
+    PB -- "None left" --> ALL["INFO: All N of these<br/>are already on your list"]
+    PICK -- "Row tapped or label scanned" --> UNIT
+    PICK -- "Cancel" --> QUIET(["Closes silently"])
+    LOOK -- "INV label" --> UNIT{"Unit status"}
+    UNIT -- "AVAILABLE" --> TK["TAKING, green<br/>Taking: Stapler (INV-000004)"]
+    UNIT -- "HELD by you" --> RT["RETURNING, blue<br/>Returning: Stapler (INV-000004)"]
+    UNIT -- "Held by someone else,<br/>UNVERIFIED or MISSING" --> RW["WARNING, amber<br/>Returning: Stapler (INV-000004), held by Ana<br/>/ , was unverified / , was missing"]
+    UNIT -- "Newest line again" --> SIL["Silent"]
+    LOOK -- "Unknown code" --> NA["ERROR: Not added: unknown item"]
+    LOOK -- "Lookup or save failed" --> NF["ERROR: Not added: couldn't look up<br/>/ couldn't save this scan. Scan it again."]
+
+    TAP{"Card tapped"} -- "Own card" --> INF1["INFO: Press Finish first,<br/>then tap your ID to confirm"]
+    TAP -- "Another card" --> TO(["Takeover dialog, see 02c"])
+    CAN0{"Cancel or Back"} -- "0 items" --> SAVEC["Save CANCELLED"]
+    CAN0 -- "1+ items" --> DISC{"Discard N items?"}
+    DISC -- "Discard" --> SAVEC
+    SAVEC -- "Saved" --> CAN(["CANCELLED, back to Idle"])
+    SAVEC -- "Failed" --> CF["ERROR: Couldn't cancel. Try again.<br/>Stays in session"]
+    FIN{"Finish"} -- "0 items" --> INFO["INFO: Scan at least one item first"]
+    FIN -- "1+ items" --> REV(["Go to 02c Review"])
+
+    classDef err fill:#ffdad6,stroke:#8c1d18,color:#8c1d18
+    classDef ok fill:#d3f5dc,stroke:#0b5323,color:#0b5323
+    classDef ret fill:#d6e6ff,stroke:#0a3d7a,color:#0a3d7a
+    classDef warn fill:#ffe8b3,stroke:#5c3b00,color:#5c3b00
+    classDef info fill:#eeeeee,stroke:#555555,color:#333333
+    class NA,NF,CF err
+    class TK ok
+    class RT ret
+    class RW warn
+    class INFO,INF1,ALL info

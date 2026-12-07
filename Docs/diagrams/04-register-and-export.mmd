@@ -1,0 +1,21 @@
+flowchart TD
+    ADM(["Admin choice: Start session / Register items /<br/>Export data / Cancel<br/>leaves on 60 s untouched (Idle) or a card tap (new sign-in)"]) -- "Register items" --> SB{"Register an item<br/>Scan the product's barcode, if it has one"}
+    SB -- "Store barcode" --> REF["Kept as product_barcode, reference only<br/>Name prefilled from newest unit<br/>You already have N of these."]
+    SB -- "INV label scanned" --> INV["Error: That's a Harbour label.<br/>Scan the product's own barcode,<br/>or tap No barcode."]
+    SB -- "No barcode" --> NAME["Name the item"]
+    REF --> NAME
+    NAME -- "Register item" --> CODE["Next INV code from label_counter<br/>audit: ITEM_REGISTERED"]
+    NAME -- "Save failed" --> RERR["Couldn't save. Nothing was registered.<br/>Try again."]
+    CODE --> DONE["Registered: name + INV code, large<br/>Make a label with this code and attach it now.<br/>PRINTER: OPEN"]
+    DONE -- "Register another" --> AGAIN(["Back to scan step"])
+    DONE -- "Done" --> BACK(["Back to Admin choice"])
+
+    ADM -- "Export data" --> EX["Export screen<br/>Summary: N items registered: held, unverified, missing<br/>Never exported / Last export prepared: today at 15:02<br/>Save or send both files somewhere off this phone."]
+    EX -- "Share export" --> PREP["Preparing export...<br/>harbour-YYYY-MM-DD_HHMM.db<br/>harbour-items-YYYY-MM-DD_HHMM.csv"]
+    PREP -- "Done" --> SH["audit: DATA_EXPORTED<br/>Android share sheet<br/>sharing itself is not confirmed"]
+    PREP -- "Failed" --> ERR["Error: Couldn't prepare the export.<br/>Nothing on the phone was changed.<br/>Try again."]
+
+    classDef todo stroke-dasharray: 6 4,stroke:#b86114,fill:#fff7f0
+    classDef err fill:#ffdad6,stroke:#8c1d18,color:#8c1d18
+    class DONE todo
+    class ERR,INV,RERR err

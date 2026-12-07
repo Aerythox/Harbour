@@ -1,0 +1,34 @@
+flowchart TD
+    subgraph PHONE["One Android phone on a stand: portrait, screen kept on, not a kiosk"]
+        direction TB
+        subgraph HW["Hardware"]
+            NFC["NFC reader mode<br/>ID card UID"]
+            CAM["Front camera<br/>CameraX + ML Kit"]
+            OUT["Tone + haptics"]
+        end
+        subgraph UI["feature/ (Compose screens)"]
+            IDLE["Idle"]
+            ADM["Admin choice<br/>Register items, Export data"]
+            SES["Session screen<br/>SessionController + SessionFeedback"]
+        end
+        subgraph DATA["core/data (Room repositories, wired in AppContainer)"]
+            R1["CardRepository"]
+            R2["ItemRepository"]
+            R3["SessionRepository"]
+            R4["ItemRegistry<br/>Always INV"]
+            R5["DataExporter"]
+        end
+        DB[("Room / SQLite<br/>harbour.db, rollback journal<br/>rules as triggers")]
+    end
+    SHARE["Android share sheet<br/>.db + .csv export = the backup"]
+
+    NFC --> IDLE
+    NFC -- "tap hands off<br/>to sign-in" --> ADM
+    NFC --> SES
+    CAM --> SES
+    CAM --> ADM
+    SES --> OUT
+    IDLE --> ADM
+    UI --> DATA
+    DATA --> DB
+    R5 --> SHARE

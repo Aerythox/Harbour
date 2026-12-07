@@ -1,0 +1,76 @@
+---
+title: Harbour schema v3, as built (Room schema version 1)
+---
+erDiagram
+    users ||--o{ id_cards : "has"
+    users ||--o{ items : "holds"
+    users ||--o{ sessions : "opens"
+    devices ||--o{ sessions : "runs"
+    sessions ||--o{ session_items : "contains"
+    items ||--o{ session_items : "scanned in"
+    sessions |o--o{ audit_log : "logs"
+    users |o--o{ audit_log : "acts"
+
+    users {
+        string id PK
+        string name
+        string role "ADMIN or USER"
+        string status
+        long created_at
+    }
+    id_cards {
+        string id PK
+        string user_id FK
+        string uid "NFC UID, uppercase hex, unique"
+        string status
+        long issued_at
+    }
+    devices {
+        string id PK
+        string name "Supply room phone"
+        long last_seen_at
+    }
+    items {
+        string id PK
+        string code "INV-NNNNNN, unique, always"
+        string product_barcode "optional, never blank or INV"
+        string name
+        string status "AVAILABLE HELD UNVERIFIED MISSING"
+        string holder_user_id FK "set exactly when HELD or UNVERIFIED"
+        long created_at
+        long updated_at
+        long status_changed_at
+    }
+    sessions {
+        string id PK
+        string opener_user_id FK
+        string device_id FK "one OPEN per device"
+        string status "OPEN CONFIRMED EXPIRED CANCELLED"
+        long opened_at
+        long expires_at
+        long closed_at
+        long confirmed_at
+        string resolved_by_user_id FK "users, admin"
+        string resolution
+    }
+    session_items {
+        string id PK
+        string session_id FK "cascade delete"
+        string item_id FK
+        string action "TAKE or RETURN"
+        string status_at_scan
+        string prev_holder_user_id FK "users"
+        long scanned_at
+    }
+    audit_log {
+        long id PK "append-only"
+        string session_id FK
+        string actor_user_id FK
+        string event_type
+        string details
+        long created_at
+    }
+    label_counter {
+        string prefix PK "INV"
+        long last_value "only increases"
+    }

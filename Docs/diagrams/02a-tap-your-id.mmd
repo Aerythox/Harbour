@@ -1,0 +1,22 @@
+flowchart TD
+    IDLE(["Idle: Tap your ID<br/>while no admin exists: New install: the first<br/>card tapped sets up the Harbour admin."]) --> CARD{"Card known<br/>and active?"}
+    CARD -- "Not registered,<br/>no admin exists yet" --> SET1["Set up Harbour<br/>Make this card the Harbour admin?<br/>Warning: any new card can claim this<br/>until an admin exists"]
+    SET1 -- "Make me admin" --> SET2["Your name<br/>blank: Type your name."]
+    SET1 -- "Cancel or 60 s idle" --> IDLE2(["Back to Idle, nothing saved"])
+    SET2 -- "Finish setup" --> FA["Admin created<br/>audit: FIRST_ADMIN_CREATED"]
+    SET2 -- "Save failed" --> SERR["Couldn't finish setup.<br/>Nothing was saved. Try again."]
+    FA --> ADMIN
+    CARD -- "Not registered" --> CERR["Error: This card isn't registered.<br/>Ask an admin to register it.<br/>Stays on Idle"]
+    CARD -- "Inactive" --> CINA["Error: This card isn't active.<br/>Ask an admin.<br/>Stays on Idle"]
+    CARD -- "Admin" --> ADMIN["Admin choice<br/>Start session / Register items / Export<br/>see diagram 04"]
+    CARD -- "Regular user" --> LATE{"(future) Own expired session<br/>less than 30 min old?<br/>NOT CHECKED TODAY"}
+    ADMIN -- "Start session" --> LATE
+    LATE -- "Yes (future)" --> LC["Offer late confirm<br/>NOT BUILT, see diagram 03"]
+    LATE -- "No: today every tap<br/>goes this way" --> OPEN["Open session<br/>any leftover OPEN session is expired first<br/>(ORPHAN_ON_OPEN)<br/>saved OPEN, 3 min timer starts"]
+    OPEN -- "Save failed" --> OERR["Result: Couldn't start session.<br/>Tap your ID to try again.<br/>Idle after 5 s, Done or card tap"]
+    OPEN -- "Saved" --> GO(["Go to 02b Scanning"])
+
+    classDef todo stroke-dasharray: 6 4,stroke:#b86114,fill:#fff7f0
+    classDef err fill:#ffdad6,stroke:#8c1d18,color:#8c1d18
+    class LC,LATE,SET1,SET2 todo
+    class CERR,CINA,OERR,SERR err
