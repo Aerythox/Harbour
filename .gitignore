@@ -1,15 +1,23 @@
+# Build output and caches (every module)
+build/
+.gradle/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+captures/
+
+# IDE
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+
+# Machine-specific
 local.properties
+
+# Artifacts
+*.apk
+*.aab
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
