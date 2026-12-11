@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "company": { "name": "Acme Tools", "placeLabel": "Acme · Tool room" },
+  "tablePrefix": "acme_harbour_",
+  "labelPrefix": "INV",
+  "people": {
+    "holders": {
+      "collection": "acme_cardholders",
+      "id": "id",
+      "firstName": "first_name",
+      "lastName": "last_name",
+      "department": null,
+      "status": "status",
+      "activeValue": "Active",
+      "deletedAt": "deleted_at"
+    },
+    "cards": {
+      "collection": "acme_cards",
+      "id": "id",
+      "holderId": "cardholder_id",
+      "number": "card_number",
+      "status": "status",
+      "activeValue": "Active",
+      "validFrom": "valid_from",
+      "validUntil": "valid_until",
+      "deletedAt": "deleted_at"
+    }
+  },
+  "cardRules": ["WIEGAND26_LE", "UID32_LE", "UID32_BE"],
+  "nameTags": ["Trainee"]
+}

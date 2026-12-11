@@ -109,7 +109,7 @@ class RoomDataExporter(
 
 /** The export's item list. UTF-8 with BOM and CRLF line ends, so Excel and Sheets open it cleanly. */
 internal object ItemCsv {
-    val HEADER = listOf("code", "name", "status", "holder", "since", "product_barcode", "item_id")
+    val HEADER = listOf("code", "name", "status", "holder", "since", "product_barcode", "item_id", "removed_at", "removed_reason")
     private val SINCE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     private const val BOM = "﻿"
 
@@ -127,6 +127,8 @@ internal object ItemCsv {
                     SINCE.format(Instant.ofEpochMilli(item.statusChangedAt).atZone(zone)),
                     item.productBarcode.orEmpty(),
                     item.id,
+                    item.deletedAt?.let { SINCE.format(Instant.ofEpochMilli(it).atZone(zone)) }.orEmpty(),
+                    listOfNotNull(item.deletedReason, item.deletedNote?.takeIf { it.isNotBlank() }).joinToString(": "),
                 ),
             )
         }

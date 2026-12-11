@@ -172,7 +172,7 @@ class SessionControllerTest {
 
         controller.onCodeScanned("INV-000004") // held by someone else
         assertEquals(NoticeKind.Warning, state.notice!!.kind)
-        assertEquals("Returning: Label printer (INV-000004), held by Other Employee", state.notice!!.text)
+        assertEquals("Returning: Label printer (INV-000004), held by Other E.", state.notice!!.text)
 
         controller.onCodeScanned("NOPE-1")
         assertEquals(NoticeKind.Error, state.notice!!.kind)

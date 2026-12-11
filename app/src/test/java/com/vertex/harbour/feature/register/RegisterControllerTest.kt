@@ -150,6 +150,53 @@ class RegisterControllerTest {
         assertEquals("3 items registered this time", registeredThisTimeText(3))
     }
 
+    @Test
+    fun aQrCodeBecomesTheItemsCode() {
+        controller.scanQr()
+        assertEquals(RegisterStep.ScanQr, controller.state.value.step)
+
+        controller.onQrScanned(" ASSET-7781 ")
+        assertEquals(RegisterStep.EnterName, controller.state.value.step)
+        assertEquals("ASSET-7781", controller.state.value.tagCode)
+
+        controller.onNameChange("Projector")
+        controller.register()
+
+        val state = controller.state.value
+        assertEquals(RegisterStep.Registered, state.step)
+        assertEquals("ASSET-7781", state.registered!!.code)
+        assertEquals("ASSET-7781", registry.tags.single())
+    }
+
+    @Test
+    fun aQrCodeAlreadyInUseOrReservedStaysOnTheQrStep() {
+        registry.taken["ASSET-1"] = item("ASSET-1", "Old projector")
+        controller.scanQr()
+
+        controller.onQrScanned("ASSET-1")
+        assertEquals(RegisterStep.ScanQr, controller.state.value.step)
+        assertEquals("This QR code is already used by Old projector. Scan a different one.", controller.state.value.error)
+
+        controller.onQrScanned("inv-000004")
+        assertTrue(controller.state.value.error!!.startsWith("That's a Harbour label"))
+
+        controller.onQrScanned("INV-ABC")
+        assertTrue(controller.state.value.error!!.contains("kept for Harbour labels"))
+        assertNull(controller.state.value.tagCode)
+    }
+
+    @Test
+    fun scanAgainFromTheNameReturnsToTheQrStepAndBackReturnsToStepOne() {
+        controller.scanQr()
+        controller.onQrScanned("ASSET-2")
+        controller.rescanBarcode()
+        assertEquals(RegisterStep.ScanQr, controller.state.value.step)
+        assertNull(controller.state.value.tagCode)
+
+        controller.cancelQr()
+        assertEquals(RegisterStep.ScanBarcode, controller.state.value.step)
+    }
+
     private fun item(code: String, name: String) = Item(code.lowercase(), code, name, ItemStatus.Available)
 
     private class FakeRegistry : ItemRegistry {
@@ -159,19 +206,24 @@ class RegisterControllerTest {
         var failRegister = false
         var invalidBarcodeReason: String? = null
         var registerGate: CompletableDeferred<Unit>? = null
+        val taken = mutableMapOf<String, Item>()
+        val tags = mutableListOf<String>()
+
+        override suspend fun itemWithCode(code: String): Item? = taken[code]
 
         override suspend fun productInfo(barcode: String): ProductInfo {
             productInfoCalls++
             return ProductInfo(barcode, units[barcode].orEmpty())
         }
 
-        override suspend fun register(name: String, productBarcode: String?, admin: User): RegisterResult {
+        override suspend fun register(name: String, productBarcode: String?, admin: User, tagCode: String?): RegisterResult {
             registerGate?.await()
             if (failRegister) throw IOException("disk full")
             invalidBarcodeReason?.let { return RegisterResult.InvalidBarcode(it) }
             if (name.isBlank()) return RegisterResult.InvalidName
             registered += Triple(name, productBarcode, admin)
-            val code = "INV-%06d".format(registered.size)
+            tagCode?.let { tags += it }
+            val code = tagCode ?: "INV-%06d".format(registered.size)
             return RegisterResult.Registered(Item(code.lowercase(), code, name.trim(), ItemStatus.Available))
         }
     }

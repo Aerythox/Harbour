@@ -42,13 +42,15 @@ Context: the user decided on December 7 to go back to a server-based system with
 | Counts | `Badge` |
 | Icons | Material Symbols Rounded |
 
-### Web dashboard (returns with the server)
+### Admin in the app (no website)
 
-Material Web (Google's web components) is in maintenance mode, so the web side should use a well-supported, accessible library themed with **the same tokens**:
+**Decision (December 9, user):** there will be no admin website. Harbour is a subsystem, so admin stays small and lives in the phone app, behind the admin's card. It reuses the existing components and adds no new design system:
 
-- Recommended: **shadcn/ui** (Radix primitives, accessible by default) with Tailwind, with **TanStack Table** for item, session and audit tables. The final choice depends on Bradley's web stack.
-- Screens: sign-in, overview (counts, flagged sessions), items (search, filter chips by status, history per item), sessions (resolve expired: Confirm / Restore / Missing), people and cards, export/reports.
-- **Update (December 7):** Harbour will probably use the Directus instance shared with iot-temp (sensitive: ask the user before touching it). Directus's own Data Studio may cover plain browsing and editing of items and people, themed with our brand colour and logo. Custom screens would then only be needed for workflows: the overview, custody history and resolving flagged sessions. Risk: raw edits in Data Studio could bypass custody rules, so Directus permissions must make status, holder, sessions and audit_log read-only for humans. Note (Moe): the Directus Administrator role ignores permissions, so Harbour people get a separate "Harbour staff" role, never Directus admin. To be evaluated before designing the web screens.
+- **Register items** and **Export**, as today.
+- **Needs attention:** one simple list of conflicts and expired sessions, one tap to resolve each. This is the only new screen, needed because of offline-first.
+- **People:** role and active toggle only. Anything more waits until someone asks for it.
+
+Admin writes go through the Harbour server, like every other write. Directus Data Studio is not a Harbour tool. Harbour people never get a Directus role for day-to-day work.
 
 ## 3. Consistency system (the main rule)
 
@@ -97,8 +99,8 @@ The phone is the only custody writer, so it saves everything locally and syncs w
 - **In a session:** a small amber "Offline" chip in the top bar; everything else works as normal.
 - **Confirmed result, offline:** "Session confirmed. Saved on this phone; it syncs when the connection is back."
 - **Never synced (fresh install, empty card cache):** "Harbour needs to connect once to load ID cards." This is the only blocking state.
-- **Admin choice (phone):** "Last synced: today at 14:02 · 3 waiting". After 24 h without a sync it turns amber: "Not synced for 1 day. Check the connection: unsynced changes exist only on this phone." Sync issues show as a count, "2 sync issues: see the admin website".
-- **Admin website:** a "Needs attention" list at the top of the overview, one card per conflict in plain words, e.g. "Stapler (INV-000004): the phone recorded a return by Robin T. at 14:05, but an admin marked it missing at 14:03." Actions: "Keep the website's change" / "Apply the phone's change", each logged. It also shows the phone's last sync time and card-cache age.
+- **Admin choice (phone):** "Last synced: today at 14:02 · 3 waiting". After 24 h without a sync it turns amber: "Not synced for 1 day. Check the connection: unsynced changes exist only on this phone." Sync issues show as a count that opens Needs attention.
+- **Needs attention (admin, in the app):** a list, one card per conflict in plain words, e.g. "Stapler (INV-000004): the phone recorded a return by Robin T. at 14:05, but an admin marked it missing at 14:03." Actions: "Keep the server's version" / "Apply the phone's change", each logged. It also shows the phone's last sync time and card-cache age.
 - **Known risks (shown to admins, not borrowers):** a card revoked while offline works until the next refresh. Late confirm uses the phone clock again (mitigated by refusing when the clock went back). Unsynced data is lost if the phone breaks, which is why the sync age is surfaced.
 
 ## 6. Order of work

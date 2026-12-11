@@ -52,7 +52,9 @@ class RoomItemDataTest {
         val found = repo.lookup("INV-000001") as ItemLookup.Found
         assertEquals("Ana", found.item.holder?.name)
         assertEquals(ItemLookup.StoreBarcode(1), repo.lookup("4800016644801"))
-        assertEquals(ItemLookup.Unknown, repo.lookup("inv-000001")) // codes are case-sensitive
+        // Codes match ignoring case, like Directus's unique check (QR codes, 2026-12-11).
+        assertEquals("i1", (repo.lookup("inv-000001") as ItemLookup.Found).item.id)
+        assertEquals(ItemLookup.Unknown, repo.lookup("INV-000002"))
         assertEquals(null, repo.findByCode("4800016644801"))
     }
 
@@ -120,6 +122,20 @@ class RoomItemDataTest {
         val item = (RoomItemRegistry(db, clock).register("Pen", null, admin) as RegisterResult.Registered).item
 
         assertEquals("INV-000002", item.code)
+    }
+
+    @Test
+    fun aQrCodeIsTheItemsCodeUniqueIgnoringCase() = runBlocking {
+        val registry = RoomItemRegistry(db, clock)
+
+        val item = (registry.register("Projector", null, admin, tagCode = "Asset-7781") as RegisterResult.Registered).item
+        assertEquals("Asset-7781", item.code)
+        assertEquals(0L, db.labelDao().lastValue()) // no INV label used
+
+        assertEquals(RegisterResult.TagInUse("Projector"), registry.register("Other", null, admin, tagCode = "ASSET-7781"))
+        assertEquals("Projector", registry.itemWithCode("asset-7781")?.name)
+        assertTrue(registry.register("Pen", null, admin, tagCode = "inv-12") is RegisterResult.InvalidTag)
+        assertEquals(1, db.itemDao().all().size)
     }
 
     @Test(expected = IllegalArgumentException::class)

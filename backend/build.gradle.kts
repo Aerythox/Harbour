@@ -1,6 +1,6 @@
-
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     alias(ktorLibs.plugins.ktor)
 }
 
@@ -14,18 +14,19 @@ application {
 kotlin {
     jvmToolchain(21)
 }
+
 dependencies {
     implementation(ktorLibs.server.config.yaml)
     implementation(ktorLibs.server.core)
     implementation(ktorLibs.server.netty)
+    implementation(ktorLibs.server.contentNegotiation)
+    implementation(ktorLibs.server.statusPages)
+    implementation(ktorLibs.serialization.kotlinx.json)
+    // Directus is reached over HTTP: the Harbour server never connects to its database directly.
+    implementation(ktorLibs.client.core)
+    implementation(ktorLibs.client.cio)
     implementation(libs.logback.classic)
 
     testImplementation(kotlin("test"))
     testImplementation(ktorLibs.server.testHost)
-
-    // MySQL database driver
-    implementation("com.mysql:mysql-connector-j:26.10.0")
-
-    // Database connection pool
-    implementation("com.zaxxer:HikariCP:7.1.0")
 }

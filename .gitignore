@@ -13,6 +13,10 @@ captures/
 # Machine-specific
 local.properties
 
+# Company settings (one per company, never committed; harbour-company.example.json is)
+harbour-company.json
+**/harbour-company.json
+
 # Artifacts
 *.apk
 *.aab
@@ -21,3 +25,7 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Local-only (Moe, 2026-12-11): company-specific DB notes and the Graphify cache
+Docs/database/SERVER.md
+graphify-out/

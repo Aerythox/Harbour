@@ -3,12 +3,19 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.NFC" />
+    <!-- Phone-direct sync to Directus (user decision 2026-12-10). Plain http is allowed app-wide
+         (usesCleartextTraffic) because Directus has no https address yet (user, 2026-12-10): the
+         phone's key travels unencrypted on the network. Switch off once IT provides https.
+         No addresses here: the address is entered on the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".HarbourApp"
+        android:usesCleartextTraffic="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"

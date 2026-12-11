@@ -6,28 +6,34 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vertex.harbour.HarbourApp
-import com.vertex.harbour.core.data.AdminSetup
 import com.vertex.harbour.core.data.CardRepository
 import com.vertex.harbour.core.nfc.CardReader
 import com.vertex.harbour.core.nfc.CardUid
+import com.vertex.harbour.core.sync.SyncService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 
 class IdleViewModel(
     private val reader: CardReader,
     cards: CardRepository,
-    adminSetup: AdminSetup,
+    cardList: Flow<CardListState> = flowOf(CardListState.Ready),
+    syncFooter: Flow<SyncFooter> = flowOf(SyncFooter.Synced(null)),
+    private val onRetryConnect: () -> Unit = {},
+    refreshCards: suspend () -> Boolean = { false },
 ) : ViewModel() {
 
-    val state: StateFlow<IdleUiState> = reader.state
-        .map { IdleUiState(nfc = it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), IdleUiState())
+    private val signIn = CardSignIn(cards, viewModelScope, refreshCards)
 
-    /** Sign-in and first-admin setup. */
-    val signIn = CardSignIn(cards, adminSetup, viewModelScope)
+    val state: StateFlow<IdleUiState> = combine(reader.state, cardList, syncFooter, signIn.checking) { nfc, list, sync, checking ->
+        IdleUiState(nfc = nfc, cards = list, sync = sync, checkingCard = checking)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), IdleUiState())
+
+    /** First run "Try again": sync as soon as the phone is online. */
+    fun retryConnect() = onRetryConnect()
 
     /** The screen collects this only while it is visible, so taps on other screens are ignored here. */
     val taps: Flow<CardUid> = reader.taps
@@ -36,23 +42,18 @@ class IdleViewModel(
 
     fun onCardTapped(uid: CardUid) = signIn.onCardTapped(uid)
 
-    private var simulatedTaps = 0
-
-    /**
-     * Debug only: cycles Test User, DEBUG0002, unknown card. DEBUG0002 is unregistered on a fresh
-     * install, so it is offered the admin role, and is the admin card once setup is done.
-     */
-    fun onSimulateTap() {
-        onCardTapped(CardUid(DEBUG_UIDS[simulatedTaps++ % DEBUG_UIDS.size]))
-    }
-
     companion object {
-        private val DEBUG_UIDS = listOf("DEBUG0001", "DEBUG0002", "DEBUG9999")
-
         val Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as HarbourApp
-                IdleViewModel(app.container.cardReader, app.container.cardRepository, app.container.adminSetup)
+                val c = app.container
+                IdleViewModel(
+                    c.cardReader, c.cardRepository,
+                    cardList = c.cardList,
+                    syncFooter = c.syncFooter,
+                    onRetryConnect = { SyncService.syncNow(app) },
+                    refreshCards = c.sync::refreshCards,
+                )
             }
         }
     }

@@ -15,11 +15,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.vertex.harbour.core.ui.theme.NoticeColors
+import com.vertex.harbour.core.ui.theme.StatusColors
 
 /** A static notice (no sound, no fade), in one of Sue's notice colours. */
 @Composable
-fun NoticeBanner(colors: NoticeColors, icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+fun NoticeBanner(colors: StatusColors, icon: ImageVector, text: String, modifier: Modifier = Modifier) {
     Surface(
         color = colors.container,
         contentColor = colors.content,

@@ -10,6 +10,8 @@ import com.vertex.harbour.core.db.dbValue
 import com.vertex.harbour.core.db.jsonOf
 import com.vertex.harbour.core.model.SessionLine
 import com.vertex.harbour.core.model.User
+import com.vertex.harbour.core.sync.OpPayloads
+import com.vertex.harbour.core.sync.appendOp
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -94,8 +96,10 @@ class RoomSessionRepository(
                 SessionOutcome.Confirmed -> confirmTx(session, at)
                 SessionOutcome.Expired -> expireTx(session, at, ExpiryTrigger.CLOSE)
                 SessionOutcome.Cancelled -> {
-                    sessions.update(session.copy(status = CANCELLED, closedAt = at.toEpochMilli()))
+                    val closed = session.copy(status = CANCELLED, closedAt = at.toEpochMilli())
+                    sessions.update(closed)
                     log(session.id, session.openerUserId, "SESSION_CANCELLED", emptyMap(), at)
+                    queueSession(closed, sessions.lines(session.id), at)
                 }
             }
         }
@@ -123,12 +127,16 @@ class RoomSessionRepository(
         if (conflicts.isNotEmpty()) throw SessionConflict(conflicts)
 
         val ms = at.toEpochMilli()
+        val closed = session.copy(status = CONFIRMED, closedAt = ms, confirmedAt = ms)
+        queueSession(closed, lines, at)
         lines.forEach { line ->
             val item = current.getValue(line.itemId)!!
             if (line.action == TAKE) {
                 items.update(item.copy(status = "HELD", holderUserId = session.openerUserId, updatedAt = ms, statusChangedAt = ms))
+                queueItem(item.id, item.status, item.holderUserId, "HELD", session.openerUserId, session, TAKE, at)
             } else {
                 items.update(item.copy(status = "AVAILABLE", holderUserId = null, updatedAt = ms, statusChangedAt = ms))
+                queueItem(item.id, item.status, item.holderUserId, "AVAILABLE", null, session, "RETURN", at)
                 val prev = line.prevHolderUserId
                 if (prev != null && prev != session.openerUserId) {
                     log(
@@ -138,19 +146,22 @@ class RoomSessionRepository(
                 }
             }
         }
-        sessions.update(session.copy(status = CONFIRMED, closedAt = ms, confirmedAt = ms))
+        sessions.update(closed)
         log(session.id, session.openerUserId, "SESSION_CONFIRMED", emptyMap(), at)
     }
 
     /** Inside a transaction. The one expiry path for close(Expired), open() and expireLeftovers(). */
     private suspend fun expireTx(session: SessionEntity, at: Instant, trigger: ExpiryTrigger) {
         val ms = at.toEpochMilli()
-        sessions.lines(session.id).filter { it.action == TAKE }.forEach { line ->
+        val lines = sessions.lines(session.id)
+        queueSession(session.copy(status = EXPIRED, closedAt = ms), lines, at)
+        lines.filter { it.action == TAKE }.forEach { line ->
             val item = items.entity(line.itemId)
             if (item?.status == "AVAILABLE") {
                 items.update(
                     item.copy(status = "UNVERIFIED", holderUserId = session.openerUserId, updatedAt = ms, statusChangedAt = ms),
                 )
+                queueItem(item.id, "AVAILABLE", null, "UNVERIFIED", session.openerUserId, session, "EXPIRE", at)
             } else {
                 log(
                     session.id, null, "EXPIRE_ITEM_SKIPPED",
@@ -160,6 +171,19 @@ class RoomSessionRepository(
         }
         sessions.update(session.copy(status = EXPIRED, closedAt = ms))
         log(session.id, null, "SESSION_EXPIRED", mapOf("trigger" to trigger.name), at)
+    }
+
+    /** Inside the closing transaction: the session record goes to the outbox before its item effects. */
+    private suspend fun queueSession(closed: SessionEntity, lines: List<SessionItemEntity>, at: Instant) {
+        db.appendOp(OpPayloads.SESSION_RECORDED, OpPayloads.sessionRecorded(closed, lines), closed.openerUserId, at.toEpochMilli())
+    }
+
+    private suspend fun queueItem(
+        itemId: String, expectedStatus: String, expectedHolder: String?, newStatus: String, newHolder: String?,
+        session: SessionEntity, reason: String, at: Instant,
+    ) {
+        val payload = OpPayloads.itemChanged(itemId, session.id, reason, expectedStatus, expectedHolder, newStatus, newHolder)
+        db.appendOp(OpPayloads.ITEM_CHANGED, payload, session.openerUserId, at.toEpochMilli())
     }
 
     private suspend fun log(sessionId: String?, actorId: String?, event: String, details: Map<String, Any?>, at: Instant) {

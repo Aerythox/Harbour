@@ -5,18 +5,18 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -35,8 +37,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vertex.harbour.core.data.ExportResult
 import com.vertex.harbour.core.data.ItemSummary
 import com.vertex.harbour.core.nfc.CardUid
-import com.vertex.harbour.core.ui.CenteredContent
 import com.vertex.harbour.core.ui.IdleTimeout
+import com.vertex.harbour.core.ui.components.HarbourIcons
+import com.vertex.harbour.core.ui.components.Notice
+import com.vertex.harbour.core.ui.components.PageColumn
+import com.vertex.harbour.core.ui.components.PrimaryAction
+import com.vertex.harbour.core.ui.components.ScreenHeader
+import com.vertex.harbour.core.ui.components.SecondaryAction
+import com.vertex.harbour.core.ui.theme.HarbourTheme
 import com.vertex.harbour.feature.adminchoice.ADMIN_IDLE_TIMEOUT_MILLIS
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -49,97 +57,93 @@ import java.time.ZoneId
 @Composable
 fun ExportScreen(
     controller: ExportController,
-    taps: Flow<CardUid>,
     onBack: () -> Unit,
     onTimeout: () -> Unit,
-    onHandOffTap: (CardUid) -> Unit,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val currentOnHandOffTap by rememberUpdatedState(onHandOffTap)
-    LaunchedEffect(taps) { taps.collect { currentOnHandOffTap(it) } }
     LaunchedEffect(controller) { controller.shares.collect { shareExport(context, it) } }
 
     IdleTimeout(timeoutMillis = ADMIN_IDLE_TIMEOUT_MILLIS, onTimeout = onTimeout, activity = state) {
-        CenteredContent {
-            Text("Export data", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Text(
-                "Makes a copy of Harbour's data on this phone and opens the share menu.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+        PageColumn {
+            ScreenHeader("Export data", "A copy of Harbour's data, shared from this phone")
             state.summary?.let { SummaryCard(it) }
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Includes:", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "• Database copy - everything, for backup or a later move to a server",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "• Items and holders (CSV) - opens in Excel or Google Sheets",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+
             Text(
-                "Includes people's names and what they hold. Share only with people who should see it.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+                "Includes",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight(800)),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() },
+            )
+            FileRow("Database copy", "Everything, for backup or a later move to a server")
+            FileRow("Items and holders (CSV)", "Opens in Excel or Google Sheets")
+
+            Notice(
+                colors = HarbourTheme.status.warning,
+                icon = HarbourIcons.Warning,
+                title = "Includes people's names and what they hold",
+                body = "Share only with people who should see it.",
             )
             if (state.loaded) {
                 val now = remember(state.lastExportAt) { Instant.now() }
                 Text(
                     lastExportText(state.lastExportAt, now, ZoneId.systemDefault()),
                     style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            state.error?.let {
+                Notice(
+                    colors = HarbourTheme.status.error,
+                    icon = HarbourIcons.Warning,
+                    title = it,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            PrimaryAction(
+                text = if (state.preparing) "Preparing export…" else "Share export",
+                onClick = controller::export,
+                enabled = !state.preparing,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             // Always shown: Harbour can't tell sharing from backing out of the share sheet.
             Text(
                 "Save or send both files somewhere off this phone. Until then they aren't a backup.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
-            state.error?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            Button(onClick = controller::export, enabled = !state.preparing, modifier = Modifier.fillMaxWidth()) {
-                if (state.preparing) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(
-                            "Preparing export…",
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    }
-                } else {
-                    Text("Share export")
-                }
-            }
-            TextButton(onClick = onBack) { Text("Done") }
+            SecondaryAction("Done", onClick = onBack)
         }
     }
 }
 
 @Composable
 private fun SummaryCard(summary: ItemSummary) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(color = HarbourTheme.surfaces.card, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Text(
             summaryText(summary),
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight(700)),
+            modifier = Modifier.padding(18.dp),
         )
+    }
+}
+
+@Composable
+private fun FileRow(title: String, body: String) {
+    Surface(color = HarbourTheme.surfaces.card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(HarbourIcons.Download, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primaryContainer)
+            Column {
+                Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight(700)))
+                Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

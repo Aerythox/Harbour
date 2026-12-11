@@ -8,7 +8,11 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vertex.harbour.core.model.User
 import com.vertex.harbour.core.model.UserRole
 import com.vertex.harbour.core.nfc.CardUid
+import com.vertex.harbour.feature.attention.AttentionController
+import com.vertex.harbour.feature.connect.ConnectController
 import com.vertex.harbour.feature.export.ExportController
+import com.vertex.harbour.feature.people.PeopleController
+import com.vertex.harbour.feature.removeitem.RemoveItemController
 import com.vertex.harbour.feature.register.RegisterController
 import com.vertex.harbour.feature.session.SessionController
 import com.vertex.harbour.feature.session.SessionPhase
@@ -23,11 +27,15 @@ import java.util.UUID
 
 sealed interface AppScreen {
     object Idle : AppScreen
-    /** [welcome]: this admin was just created by first-run setup. */
-    data class AdminChoice(val user: User, val welcome: Boolean = false) : AppScreen
+    data class AdminChoice(val user: User) : AppScreen
     data class Session(val controller: SessionController) : AppScreen
     data class Register(val user: User, val controller: RegisterController) : AppScreen
     data class Export(val user: User, val controller: ExportController) : AppScreen
+    data class Attention(val user: User, val controller: AttentionController) : AppScreen
+    data class People(val user: User, val controller: PeopleController) : AppScreen
+    data class RemoveItem(val user: User, val controller: RemoveItemController) : AppScreen
+    /** [user] null: a fresh, unconnected phone opened Connection from First run, without an admin. */
+    data class Connect(val user: User?, val controller: ConnectController) : AppScreen
 }
 
 class AppViewModel(private val container: AppContainer) : ViewModel() {
@@ -80,12 +88,6 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** First-run setup just made [admin] the admin: open Admin choice with a welcome notice. */
-    fun onFirstAdminCreated(admin: User) {
-        if (_screen.value != AppScreen.Idle || admin.role != UserRole.Admin) return
-        _screen.value = AppScreen.AdminChoice(admin, welcome = true)
-    }
-
     fun startSession(user: User) {
         closeSession()
         val controller = SessionController(
@@ -99,6 +101,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             onTakeover = ::takeOver,
             clock = container.clock,
             productUnits = { container.itemRegistry.productInfo(it).units },
+            syncFooter = container.syncFooter,
         )
         _screen.value = AppScreen.Session(controller)
     }
@@ -115,11 +118,68 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         _screen.value = AppScreen.Export(admin, ExportController(admin, container.dataExporter, viewModelScope))
     }
 
+    /** Expired sessions waiting for an admin; Admin choice shows the count on its button. */
+    val needsAttentionCount: Flow<Int> = container.expiredSessions.count
+
+    fun openAttention(admin: User) {
+        if (admin.role != UserRole.Admin) return
+        closeSession()
+        _screen.value = AppScreen.Attention(
+            admin,
+            AttentionController(admin, container.expiredSessions, viewModelScope, onBack = ::backToAdminChoice),
+        )
+    }
+
+    fun openPeople(admin: User) {
+        if (admin.role != UserRole.Admin) return
+        closeSession()
+        _screen.value = AppScreen.People(
+            admin,
+            PeopleController(admin, container.peopleDirectory, viewModelScope, onBack = ::backToAdminChoice),
+        )
+    }
+
+    fun openRemoveItem(admin: User) {
+        if (admin.role != UserRole.Admin) return
+        closeSession()
+        _screen.value = AppScreen.RemoveItem(
+            admin,
+            RemoveItemController(admin, container.itemRemoval, viewModelScope, onBack = ::backToAdminChoice),
+        )
+    }
+
+    fun openConnect(admin: User) {
+        if (admin.role != UserRole.Admin) return
+        closeSession()
+        _screen.value = AppScreen.Connect(
+            admin,
+            ConnectController(container.connectionPort, viewModelScope, onBack = ::backToAdminChoice),
+        )
+    }
+
+    /** Fresh phone only (no card list yet, not connected): Connection without an admin. */
+    /**
+     * First run, no admin needed: allowed until the card list has loaded once, because until then
+     * nobody can sign in, even on a phone "connected" to an address it can't reach.
+     */
+    fun openConnectSetup() {
+        viewModelScope.launch {
+            if (_screen.value != AppScreen.Idle) return@launch
+            val cardsLoaded = container.database.syncDao().stateFlow().first().cardCacheAt != null
+            if (container.sync.isConnected && cardsLoaded) return@launch
+            _screen.value = AppScreen.Connect(null, ConnectController(container.connectionPort, viewModelScope, onBack = ::endSession))
+        }
+    }
+
     /** From Register items or Export data back to the admin's choice screen. */
     fun backToAdminChoice() {
         val admin = when (val current = _screen.value) {
             is AppScreen.Register -> current.user
             is AppScreen.Export -> current.user
+            is AppScreen.Attention -> current.user
+            is AppScreen.People -> current.user
+            is AppScreen.RemoveItem -> current.user
+            is AppScreen.Connect -> current.user ?: return endSession()
             else -> return
         }
         closeSession()
@@ -132,7 +192,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun onBack() {
         when (val current = _screen.value) {
-            is AppScreen.Register, is AppScreen.Export -> backToAdminChoice()
+            is AppScreen.Register, is AppScreen.Export, is AppScreen.Attention, is AppScreen.People,
+            is AppScreen.RemoveItem, is AppScreen.Connect -> backToAdminChoice()
             is AppScreen.Session -> when (current.controller.state.value.phase) {
                 SessionPhase.Opening, SessionPhase.Scanning, SessionPhase.Reviewing -> current.controller.cancel()
                 else -> endSession()

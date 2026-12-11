@@ -51,6 +51,8 @@ class SessionController(
     /** Units registered under a store barcode, for the picker (ItemRegistry.productInfo). */
     private val productUnits: suspend (String) -> List<Item> = { emptyList() },
     private val clock: Clock = Clock.systemUTC(),
+    /** The footer line (offline, waiting...), shown in the session header. */
+    syncFooter: Flow<com.vertex.harbour.feature.idle.SyncFooter> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     private val _state = MutableStateFlow(SessionState(user))
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -75,6 +77,7 @@ class SessionController(
     init {
         // Runs first under the lock, so every later action sees the session already open.
         launchLocked { openLocked() }
+        controllerScope.launch { syncFooter.collect { footer -> _state.value = _state.value.copy(sync = footer) } }
     }
 
     /** Must be called while operationMutex is held. */
@@ -174,6 +177,11 @@ class SessionController(
                     storeBarcodeLocked(code, receivedAt)
                     return@action
                 }
+                is ItemLookup.Removed -> {
+                    lastScan = code to receivedAt
+                    _state.value = current.copy(notice = errorNotice("This item was removed. Ask an admin."))
+                    return@action
+                }
                 ItemLookup.Unknown -> {
                     lastScan = code to receivedAt
                     _state.value = current.copy(notice = errorNotice("Not added: unknown item $code"))
@@ -266,7 +274,7 @@ class SessionController(
         val holder = line.prevHolder
         return when {
             holder != null && holder.id != user.id ->
-                newNotice(NoticeKind.Warning, "Returning: $name, held by ${holder.name}")
+                newNotice(NoticeKind.Warning, "Returning: $name, held by ${holder.displayName}")
             line.item.status == ItemStatus.Unverified ->
                 newNotice(NoticeKind.Warning, "Returning: $name, was unverified")
             line.item.status == ItemStatus.Missing ->
@@ -383,6 +391,8 @@ class SessionController(
                 CardLookup.Unknown -> _state.value = current.copy(notice = errorNotice("This card isn't registered. Ask an admin to register it."))
 
                 is CardLookup.Inactive -> _state.value = current.copy(notice = errorNotice("This card isn't active. Ask an admin."))
+
+                is CardLookup.Paused -> _state.value = current.copy(notice = errorNotice("Harbour access is paused for this card. Ask an admin."))
 
                 is CardLookup.Registered -> {
                     val tapped = result.user

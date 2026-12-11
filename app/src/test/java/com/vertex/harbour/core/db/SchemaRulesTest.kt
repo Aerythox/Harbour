@@ -79,12 +79,17 @@ class SchemaRulesTest {
     }
 
     @Test
-    fun itemCodesMustBeInvLabels() {
-        rejected("store barcode as code") { insertItem("4800016644801") }
+    fun itemCodesAreInvLabelsOrQrCodes() {
         rejected("lowercase label") { insertItem("inv-000001") }
         rejected("too few digits") { insertItem("INV-00001") }
+        rejected("empty") { insertItem("") }
+        rejected("spaces around") { insertItem(" ASSET-1") }
+        rejected("too long") { insertItem("Q".repeat(65)) }
         rejected("bad status") { insertItem("INV-000001", "LOST") }
         insertItem("INV-000001")
+        insertItem("4800016644801") // a QR code can hold digits only
+        insertItem("Q".repeat(64))
+        rejected("same code in another case") { insertItem("q".repeat(64)) }
     }
 
     @Test

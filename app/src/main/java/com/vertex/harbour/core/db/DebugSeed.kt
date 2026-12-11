@@ -6,9 +6,8 @@ import com.vertex.harbour.core.data.InMemoryItemRepository
 /**
  * Debug builds only: test users, cards and items, seeded once when the database file is created.
  *
- * No admin is seeded, so first-admin setup ([com.vertex.harbour.core.data.AdminSetup]) runs on a
- * fresh install exactly as in release: the first unregistered card tapped (a real card, or the
- * DEBUG0002 debug button) is offered the admin role. DEBUG0001 is a ready-made regular user.
+ * No admin is seeded: admins come only from the database's card list (no first-admin setup since
+ * 2026-12-10). Card taps check that downloaded list, not these local rows.
  */
 internal object DebugSeed {
 

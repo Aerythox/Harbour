@@ -1,6 +1,7 @@
 package com.vertex.harbour.core.model
 
-enum class ItemStatus { Available, Held, Unverified, Missing }
+/** [Unavailable] is set exactly while an item is removed (soft-deleted). */
+enum class ItemStatus { Available, Held, Unverified, Missing, Unavailable }
 
 data class Item(
     val id: String,

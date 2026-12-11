@@ -13,12 +13,15 @@ sealed interface ItemLookup {
      */
     data class StoreBarcode(val units: Int) : ItemLookup
 
+    /** An admin removed this item (soft delete). Not added: "This item was removed. Ask an admin." */
+    data class Removed(val code: String) : ItemLookup
+
     object Unknown : ItemLookup
 }
 
 /** Item lookups. Custody changes happen in [SessionRepository.close]. */
 interface ItemRepository {
-    /** [code] is matched exactly as scanned (trimmed, case kept). */
+    /** [code] is matched exactly as scanned (trimmed, case kept). Removed items are not found. */
     suspend fun findByCode(code: String): Item?
 
     /**

@@ -68,6 +68,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun BarcodeScannerPreview(
     modifier: Modifier = Modifier,
+    /** Which codes count. Register uses [ScanFormats.StoreBarcodes] and [ScanFormats.QrOnly]. */
+    formats: ScanFormats = ScanFormats.All,
     onBarcodeDetected: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -133,9 +135,10 @@ fun BarcodeScannerPreview(
         else -> {
             // A new key rebuilds the camera, scanner and executor from scratch on retry.
             var attempt by remember { mutableStateOf(0) }
-            key(attempt) {
+            key(attempt, formats) {
                 ActiveBarcodeCamera(
                     modifier = modifier,
+                    formats = formats,
                     onBarcodeDetected = onBarcodeDetected,
                     onRetry = { attempt++ },
                 )
@@ -147,6 +150,7 @@ fun BarcodeScannerPreview(
 @Composable
 private fun ActiveBarcodeCamera(
     modifier: Modifier,
+    formats: ScanFormats,
     onBarcodeDetected: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -158,19 +162,9 @@ private fun ActiveBarcodeCamera(
 
     // Configure supported barcode formats.
     val options = remember {
+        val wanted = formats.mlKit
         BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(
-                Barcode.FORMAT_QR_CODE,
-                Barcode.FORMAT_EAN_13,
-                Barcode.FORMAT_EAN_8,
-                Barcode.FORMAT_UPC_A,
-                Barcode.FORMAT_UPC_E,
-                Barcode.FORMAT_CODE_128,
-                Barcode.FORMAT_CODE_39,
-                Barcode.FORMAT_CODE_93,
-                Barcode.FORMAT_CODABAR,
-                Barcode.FORMAT_ITF
-            )
+            .setBarcodeFormats(wanted.first(), *wanted.drop(1).toIntArray())
             .build()
     }
 
@@ -437,3 +431,19 @@ private fun ScannerMessage(
         }
     }
 }
+
+/** Which codes the camera reads. */
+enum class ScanFormats(val mlKit: List<Int>) {
+    /** Sessions: Harbour labels (Code 128), QR-tagged items, and store barcodes (for the "scan the label" hint). */
+    All(listOf(Barcode.FORMAT_QR_CODE) + STORE_FORMATS),
+    /** Register step 1: a box's own barcode only, so a QR is never taken for one. */
+    StoreBarcodes(STORE_FORMATS),
+    /** Register "Scan a QR code": the QR's content becomes the item's code. */
+    QrOnly(listOf(Barcode.FORMAT_QR_CODE)),
+}
+
+private val STORE_FORMATS = listOf(
+    Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E,
+    Barcode.FORMAT_CODE_128, Barcode.FORMAT_CODE_39, Barcode.FORMAT_CODE_93, Barcode.FORMAT_CODABAR,
+    Barcode.FORMAT_ITF,
+)

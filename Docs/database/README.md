@@ -2,6 +2,8 @@
 
 Owner: Moe (database). Last updated 2026-12-07. Schema version 1.
 
+> **Moving to the server (Phase 1, 2026-12-07):** the live data now lives on the company Directus server. See [SERVER.md](SERVER.md). This file describes the on-device database, which stays as the behaviour reference until the phone is switched over. The shared values and audit events below still apply everywhere.
+
 Harbour keeps its data in an on-device SQLite database (Room). One phone, mounted on a stand in the supply room, runs the app, so there is no server. This setup is for the testing phase. A database server may replace it later; the notes under "Moving to a server" describe how.
 
 ## Where things are

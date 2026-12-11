@@ -71,10 +71,10 @@ class RoomDataExporterTest {
         val csv = result.csvFile.readText(Charsets.UTF_8)
         assertTrue("UTF-8 BOM", csv.startsWith("﻿"))
         val lines = csv.removePrefix("﻿").split("\r\n").filter { it.isNotEmpty() }
-        assertEquals("code,name,status,holder,since,product_barcode,item_id", lines[0])
-        assertEquals("INV-000001,Drill,HELD,Ana,2026-12-07 15:02,,i1", lines[1])
+        assertEquals("code,name,status,holder,since,product_barcode,item_id,removed_at,removed_reason", lines[0])
+        assertEquals("INV-000001,Drill,HELD,Ana,2026-12-07 15:02,,i1,,", lines[1])
         assertTrue(lines[2].startsWith("INV-000002,\"Scissors, blue\",AVAILABLE,,"))
-        assertTrue(lines[2].endsWith(",4800016644801,i2"))
+        assertTrue(lines[2].endsWith(",4800016644801,i2,,"))
 
         // The copy opens on its own and holds the data; the export row comes after it, by design.
         SQLiteDatabase.openDatabase(result.databaseFile.path, null, SQLiteDatabase.OPEN_READONLY).use { copy ->

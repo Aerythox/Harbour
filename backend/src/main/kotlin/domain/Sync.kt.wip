@@ -1,0 +1,247 @@
+package com.vertex.harbour.domain
+
+import com.vertex.harbour.directus.DirectusApi
+import com.vertex.harbour.directus.JsonRow
+import com.vertex.harbour.directus.eq
+import com.vertex.harbour.directus.isIn
+import com.vertex.harbour.directus.isNull
+import com.vertex.harbour.directus.long
+import com.vertex.harbour.directus.obj
+import com.vertex.harbour.directus.str
+import com.vertex.harbour.directus.where
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.time.Clock
+import java.time.Instant
+
+enum class ItemStatus { AVAILABLE, HELD, UNVERIFIED, MISSING }
+enum class SessionStatus { OPEN, CONFIRMED, EXPIRED, CANCELLED }
+enum class LineAction { TAKE, RETURN }
+enum class OpResult { APPLIED, CONFLICT, KEPT_SERVER, APPLIED_PHONE, REJECTED }
+
+data class Item(
+    val id: String, val code: String, val name: String, val status: ItemStatus,
+    val holderId: String?, val productBarcode: String?, val statusChangedAt: String?,
+)
+
+/** One queued phone change (SERVER.md "Offline-first"). [payload] always carries session_id when it has one. */
+data class Op(
+    val opId: String, val seq: Long, val type: String, val payload: JsonObject,
+    val actorId: String?, val occurredAt: String,
+)
+
+data class OpOutcome(val opId: String, val result: OpResult, val reason: String? = null)
+
+data class SyncReply(
+    val results: List<OpOutcome>,
+    val lastSeq: Long,
+    /** Set when a seq is missing: the phone resends from here. */
+    val expectedSeq: Long?,
+    val conflictsWaiting: Int,
+)
+
+data class LabelBlock(val prefix: String, val firstValue: Long, val lastValue: Long)
+
+/**
+ * Applies phone operations to Harbour's own collections (the single writer). Directus has no multi-table
+ * transactions, so: one lock; every effect is idempotent (re-applying after a crash is safe); the
+ * ledger row in the sync_ops collection is written LAST and is the per-op commit marker. A crash
+ * between effects and ledger means the phone resends and the effects re-check, so at worst an
+ * audit row is duplicated, never a custody change.
+ */
+class Sync(private val db: DirectusApi, private val clock: Clock) {
+    private val lock = Mutex()
+
+    suspend fun apply(deviceId: String, ops: List<Op>): SyncReply = lock.withLock {
+        var lastSeq = device(deviceId).long("last_seq") ?: 0
+        val results = mutableListOf<OpOutcome>()
+        var expected: Long? = null
+        for (op in ops.sortedBy { it.seq }) {
+            val stored = db.list(OPS, where("op_id" to eq(op.opId)), limit = 1).firstOrNull()
+            if (stored != null) {
+                // A resend: return what happened the first time, change nothing.
+                results += OpOutcome(op.opId, OpResult.valueOf(stored.str("result")!!))
+                if (op.seq > lastSeq) lastSeq = op.seq.also { setLastSeq(deviceId, it) }
+                continue
+            }
+            if (op.seq != lastSeq + 1) { expected = lastSeq + 1; break } // gap-free per device
+            val (outcome, conflict) = applyOne(deviceId, op)
+            db.create(OPS, obj(
+                "op_id" to op.opId, "device_id" to deviceId, "seq" to op.seq, "op_type" to op.type,
+                "payload" to op.payload, "actor_cardholder_id" to op.actorId, "occurred_at" to op.occurredAt,
+                "received_at" to now(), "result" to outcome.result.name, "conflict" to conflict,
+            ))
+            lastSeq = op.seq
+            setLastSeq(deviceId, lastSeq)
+            results += outcome
+        }
+        db.update(DEVICES, deviceId, obj("last_sync_at" to now()))
+        SyncReply(results, lastSeq, expected, conflictsWaiting(deviceId))
+    }
+
+    private suspend fun applyOne(deviceId: String, op: Op): Pair<OpOutcome, JsonObject?> = try {
+        when (op.type) {
+            "SESSION_RECORDED" -> recordSession(deviceId, op) to null
+            "ITEM_CHANGED" -> changeItem(op)
+            "ITEM_REGISTERED" -> registerItem(deviceId, op) to null
+            else -> OpOutcome(op.opId, OpResult.REJECTED, "Unknown op type") to null
+        }
+    } catch (e: Invalid) {
+        OpOutcome(op.opId, OpResult.REJECTED, e.message) to null
+    }
+
+    /** The phone owns session timing: its closed session and lines are stored as evidence. */
+    private suspend fun recordSession(deviceId: String, op: Op): OpOutcome {
+        val p = op.payload
+        val id = p.need("session_id")
+        val outcome = enumOf<SessionStatus>(p.need("outcome"))
+        if (outcome == SessionStatus.OPEN) throw Invalid("A recorded session must be closed")
+        if (db.list(SESSIONS, where("id" to eq(id)), limit = 1).isEmpty()) {
+            db.create(SESSIONS, obj(
+                "id" to id, "opener_cardholder_id" to p.need("opener_cardholder_id"), "device_id" to deviceId,
+                "status" to outcome.name, "opened_at" to p.need("opened_at"), "expires_at" to p.need("expires_at"),
+                "closed_at" to p.need("closed_at"),
+                "confirmed_at" to if (outcome == SessionStatus.CONFIRMED) p.need("closed_at") else null,
+            ))
+        }
+        val existing = db.list(LINES, where("session_id" to eq(id))).mapNotNull { it.str("item_id") }.toSet()
+        for (line in (p["lines"] as? JsonArray).orEmpty().map { it.jsonObject }) {
+            val itemId = line.need("item_id")
+            if (itemId in existing) continue
+            enumOf<LineAction>(line.need("action")); enumOf<ItemStatus>(line.need("status_at_scan"))
+            if (db.list(ITEMS, where("id" to eq(itemId)), limit = 1).isEmpty()) throw Invalid("Unknown item $itemId")
+            db.create(LINES, obj(
+                "id" to line.need("id"), "session_id" to id, "item_id" to itemId, "action" to line.need("action"),
+                "status_at_scan" to line.need("status_at_scan"),
+                "prev_holder_cardholder_id" to line.str("prev_holder_cardholder_id"), "scanned_at" to line.need("scanned_at"),
+            ))
+        }
+        audit(id, op.actorId, "SESSION_${outcome.name}", obj("opId" to op.opId, "source" to "sync"))
+        return OpOutcome(op.opId, OpResult.APPLIED)
+    }
+
+    /**
+     * One item's custody change, with the state the phone saw. The first change applied wins: if
+     * the server's item differs from what the phone expected, it's a CONFLICT and the item is untouched.
+     */
+    private suspend fun changeItem(op: Op): Pair<OpOutcome, JsonObject?> {
+        val p = op.payload
+        val item = db.list(ITEMS, where("id" to eq(p.need("item_id"))), limit = 1).firstOrNull()?.toItem()
+            ?: throw Invalid("Unknown item")
+        val expectedStatus = enumOf<ItemStatus>(p.need("expected_status"))
+        val newStatus = enumOf<ItemStatus>(p.need("new_status"))
+        val expectedHolder = p.str("expected_holder")
+        val newHolder = p.str("new_holder")
+        if ((newHolder != null) != (newStatus == ItemStatus.HELD || newStatus == ItemStatus.UNVERIFIED)) {
+            throw Invalid("Holder must be set exactly for HELD or UNVERIFIED") // rule 3
+        }
+        if (item.status == newStatus && item.holderId == newHolder) return OpOutcome(op.opId, OpResult.APPLIED) to null // already applied
+        if (item.status != expectedStatus || item.holderId != expectedHolder) {
+            val serverAudit = db.list(AUDIT, where("session_id" to isNull()), fields = listOf("id"), sort = "-id", limit = 0)
+            val conflict = obj(
+                "item_id" to item.id,
+                "phone" to obj("who" to op.actorId, "what" to newStatus.name, "when" to op.occurredAt),
+                "server" to obj("who" to item.holderId, "what" to item.status.name, "when" to item.statusChangedAt, "audit_id" to serverAudit.firstOrNull()?.str("id")),
+            )
+            audit(p.str("session_id"), op.actorId, "SYNC_CONFLICT", obj("opId" to op.opId, "itemId" to item.id))
+            return OpOutcome(op.opId, OpResult.CONFLICT) to conflict
+        }
+        val at = now()
+        db.update(ITEMS, item.id, obj(
+            "status" to newStatus.name, "holder_cardholder_id" to newHolder, "updated_at" to at, "status_changed_at" to op.occurredAt,
+        ))
+        if (p.str("reason") == "RETURN" && expectedHolder != null && expectedHolder != op.actorId) {
+            audit(p.str("session_id"), op.actorId, "RETURNED_BY_OTHER", obj("itemId" to item.id, "prevHolderId" to expectedHolder, "opId" to op.opId))
+        }
+        return OpOutcome(op.opId, OpResult.APPLIED) to null
+    }
+
+    /** Registration happens on the phone, with a code from a block leased to that phone. */
+    private suspend fun registerItem(deviceId: String, op: Op): OpOutcome {
+        val p = op.payload
+        val id = p.need("item_id")
+        val code = p.need("code")
+        if (!CODE_PATTERN.matches(code)) throw Invalid("Bad label code")
+        val number = code.substringAfter('-').toLong()
+        val blocks = db.list(BLOCKS, where("device_id" to eq(deviceId), "prefix" to eq(LABEL_PREFIX)))
+        if (blocks.none { number in (it.long("first_value") ?: 0)..(it.long("last_value") ?: -1) }) {
+            throw Invalid("Label not leased to this phone")
+        }
+        val name = p.need("name").trim().ifEmpty { throw Invalid("Blank name") }
+        val barcode = p.str("product_barcode")
+        if (barcode != null && (barcode.isBlank() || barcode != barcode.trim() || barcode.startsWith("$LABEL_PREFIX-"))) throw Invalid("Bad store barcode")
+        val existing = db.list(ITEMS, where("code" to eq(code)), limit = 1).firstOrNull()
+        if (existing != null && existing.str("id") != id) throw Invalid("Label already used")
+        if (existing == null) {
+            val at = op.occurredAt
+            db.create(ITEMS, obj(
+                "id" to id, "code" to code, "product_barcode" to barcode, "name" to name, "status" to ItemStatus.AVAILABLE.name,
+                "holder_cardholder_id" to null, "created_at" to at, "updated_at" to now(), "status_changed_at" to at,
+            ))
+        }
+        audit(null, op.actorId, "ITEM_REGISTERED", obj("itemId" to id, "code" to code, "opId" to op.opId))
+        return OpOutcome(op.opId, OpResult.APPLIED)
+    }
+
+    /** Raise the counter FIRST, then write the block: a crash loses numbers but never reuses them. */
+    suspend fun leaseLabels(deviceId: String, size: Int = BLOCK_SIZE): LabelBlock = lock.withLock {
+        val counter = db.list(COUNTER, where("prefix" to eq(LABEL_PREFIX)), limit = 1).firstOrNull() ?: error("Label counter missing")
+        val first = (counter.long("last_value") ?: 0) + 1
+        val last = first + size - 1
+        check(last <= 999_999) { "Label range exhausted" }
+        db.update(COUNTER, LABEL_PREFIX, obj("last_value" to last))
+        db.create(BLOCKS, obj("device_id" to deviceId, "prefix" to LABEL_PREFIX, "first_value" to first, "last_value" to last, "leased_at" to now()))
+        LabelBlock(LABEL_PREFIX, first, last)
+    }
+
+    /** Every item, for the phone's own database. */
+    suspend fun allItems(): List<Item> = db.list(ITEMS, sort = "code").map { it.toItem() }
+
+    private suspend fun device(id: String): JsonRow =
+        db.list(DEVICES, where("id" to eq(id)), limit = 1).firstOrNull() ?: throw IllegalStateException("Unknown device $id")
+
+    private suspend fun setLastSeq(deviceId: String, seq: Long) = db.update(DEVICES, deviceId, obj("last_seq" to seq))
+
+    private suspend fun conflictsWaiting(deviceId: String) =
+        db.list(OPS, where("device_id" to eq(deviceId), "result" to eq(OpResult.CONFLICT.name), "resolved_at" to isNull()), fields = listOf("op_id")).size
+
+    private suspend fun audit(sessionId: String?, actorId: String?, event: String, details: JsonObject) {
+        db.create(AUDIT, obj(
+            "session_id" to sessionId, "actor_cardholder_id" to actorId, "event_type" to event, "details" to details, "created_at" to now(),
+        ))
+    }
+
+    private fun now() = clock.instant().toString()
+
+    private class Invalid(message: String) : RuntimeException(message)
+
+    private fun JsonObject.need(key: String) = str(key)?.takeIf { it.isNotEmpty() } ?: throw Invalid("Missing $key")
+
+    private inline fun <reified E : Enum<E>> enumOf(value: String): E =
+        enumValues<E>().firstOrNull { it.name == value } ?: throw Invalid("Bad ${E::class.simpleName} $value")
+
+    companion object {
+        const val ITEMS = "harbour_items"
+        const val SESSIONS = "harbour_sessions"
+        const val LINES = "harbour_session_items"
+        const val AUDIT = "harbour_audit_log"
+        const val COUNTER = "harbour_label_counter"
+        const val BLOCKS = "harbour_label_blocks"
+        const val OPS = "the sync_ops collection"
+        const val DEVICES = "harbour_devices"
+        const val LABEL_PREFIX = "INV"
+        const val BLOCK_SIZE = 100
+        val CODE_PATTERN = Regex("INV-[0-9]{6}")
+    }
+}
+
+internal fun JsonRow.toItem() = Item(
+    id = str("id")!!, code = str("code")!!, name = str("name")!!, status = ItemStatus.valueOf(str("status")!!),
+    holderId = str("holder_cardholder_id"), productBarcode = str("product_barcode"), statusChangedAt = str("status_changed_at"),
+)
+
+@Suppress("unused")
+private fun parse(text: String): Instant = Instant.parse(text)

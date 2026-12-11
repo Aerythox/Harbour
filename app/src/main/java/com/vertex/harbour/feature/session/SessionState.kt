@@ -4,6 +4,7 @@ import com.vertex.harbour.core.model.Item
 import com.vertex.harbour.core.model.LineAction
 import com.vertex.harbour.core.model.SessionLine
 import com.vertex.harbour.core.model.User
+import com.vertex.harbour.feature.idle.SyncFooter
 
 const val SESSION_SECONDS = 180
 
@@ -49,6 +50,8 @@ data class SessionState(
     val conflictItemIds: List<String> = emptyList(),
     /** Several units share a scanned store barcode: which one? */
     val picker: UnitPicker? = null,
+    /** Same as Idle's footer; the session shows "Offline · N changes waiting" under the header. */
+    val sync: SyncFooter = SyncFooter.Synced(lastSyncAt = null),
 ) {
     val taking get() = lines.filter { it.action == LineAction.Take }
     val returning get() = lines.filter { it.action == LineAction.Return }
